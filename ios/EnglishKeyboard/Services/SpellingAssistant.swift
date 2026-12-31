@@ -26,10 +26,12 @@ final class SpellingAssistant {
             .map(\.self)
     }
 
-    /// Correção aplicada sozinha ao terminar a palavra: apenas acentos que faltam.
-    func automaticFix(for word: String) -> String? {
+    /// Correção aplicada sozinha ao terminar a palavra: acentos que faltam ou um erro de toque claro.
+    func automaticFix(for word: String, startsSentence: Bool) -> String? {
         guard word.count > 1, isMisspelled(word) else { return nil }
-        return WordCorrection.accentFix(for: word, guesses: guesses(for: word))
+        let guesses = guesses(for: word)
+        return WordCorrection.accentFix(for: word, guesses: guesses)
+            ?? WordCorrection.typoFix(for: word, guesses: guesses, startsSentence: startsSentence)
     }
 
     /// O usuário recusou a correção; não insiste nesta palavra.

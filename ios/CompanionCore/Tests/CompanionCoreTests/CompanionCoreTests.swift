@@ -210,6 +210,34 @@ private final class SentenceWindow: TextWindow {
         #expect(WordCorrection.wordDeletionCount(in: text) == expected)
     }
 
+    @Test(arguments: [
+        ("obrigdo", ["obrigo", "obrigado"], "obrigado"),
+        ("trabahlo", ["trabalho"], "trabalho"),
+        ("mensagwm", ["mensagem"], "mensagem"),
+        ("cassaa", ["cassa"], "cassa"),
+        ("Amnhã", ["amanhã"], "Amanhã"),
+    ])
+    func fixesASingleSlip(word: String, guesses: [String], expected: String) {
+        #expect(WordCorrection.typoFix(for: word, guesses: guesses, startsSentence: true) == expected)
+    }
+
+    @Test(arguments: [
+        ("galo", ["gato", "galho", "galão"]),
+        ("blza", ["beleza"]),
+        ("vlw", ["vale"]),
+        ("kkkk", ["cacique"]),
+        ("fala", ["falá", "falta"]),
+        ("derrepente", ["de repente"]),
+    ])
+    func leavesDoubtfulWordsAlone(word: String, guesses: [String]) {
+        #expect(WordCorrection.typoFix(for: word, guesses: guesses, startsSentence: true) == nil)
+    }
+
+    @Test func leavesNamesAlone() {
+        #expect(WordCorrection.typoFix(for: "Talia", guesses: ["tália", "talha"], startsSentence: false) == nil)
+        #expect(WordCorrection.typoFix(for: "Cintra", guesses: ["cinta", "contra"], startsSentence: false) == nil)
+    }
+
     @Test func appliesOnlySafeAccentFixes() {
         #expect(WordCorrection.accentFix(for: "voce", guesses: ["você", "voe"]) == "você")
         #expect(WordCorrection.accentFix(for: "Nao", guesses: ["Não", "não"]) == "Não")

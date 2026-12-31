@@ -229,10 +229,14 @@ final class KeyboardViewController: UIInputViewController {
         }
     }
 
-    /// Termina a palavra com espaço ou pontuação, corrigindo acentos que faltam.
+    /// Termina a palavra com espaço ou pontuação, corrigindo acentos e erros de toque claros.
     private func insertSeparator(_ separator: String) {
-        let word = WordCorrection.currentWord(in: textBeforeCursor)
-        guard allowsSpelling, let fixed = spelling.automaticFix(for: word) else {
+        let text = textBeforeCursor
+        let word = WordCorrection.currentWord(in: text)
+        let startsSentence = Capitalization.startsSentence(after: String(text.dropLast(word.count)))
+        guard allowsSpelling,
+              let fixed = spelling.automaticFix(for: word, startsSentence: startsSentence)
+        else {
             insert(separator)
             return
         }
