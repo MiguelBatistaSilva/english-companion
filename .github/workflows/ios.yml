@@ -1,0 +1,48 @@
+name: iOS
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - uses: actions/checkout@v4
+      - name: Testar a lógica central
+        run: swift test --package-path CompanionCore
+      - name: Gerar o projeto Xcode
+        run: |
+          brew install xcodegen
+          xcodegen generate
+      - name: Compilar para iPhone, sem certificado
+        run: |
+          xcodebuild build \
+            -project EnglishCompanion.xcodeproj \
+            -scheme EnglishCompanion \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO
+      - name: Montar o IPA
+        run: |
+          app=build/Build/Products/Release-iphoneos/EnglishCompanion.app
+          # Assinatura ad hoc: só registra as permissões para a ferramenta de instalação reassinar.
+          codesign --force --sign - --entitlements Generated/Keyboard.entitlements "$app/PlugIns/EnglishKeyboard.appex"
+          codesign --force --sign - --entitlements Generated/App.entitlements "$app"
+          mkdir -p build/Payload
+          cp -R "$app" build/Payload/
+          (cd build && zip -qry EnglishCompanion.ipa Payload)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EnglishCompanion-ipa
+          path: ios/build/EnglishCompanion.ipa
+          if-no-files-found: error
+          retention-days: 14

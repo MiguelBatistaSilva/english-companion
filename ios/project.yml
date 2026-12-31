@@ -1,0 +1,72 @@
+name: EnglishCompanion
+options:
+  deploymentTarget:
+    iOS: "26.0"
+packages:
+  CompanionCore:
+    path: CompanionCore
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    TARGETED_DEVICE_FAMILY: "1"
+    # Ao trocar, atualize também os identificadores "group." abaixo.
+    EC_BUNDLE_ID: com.englishcompanion.spike
+targets:
+  EnglishCompanion:
+    type: application
+    platform: iOS
+    sources: [EnglishCompanion, Shared]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(EC_BUNDLE_ID)
+    info:
+      path: Generated/App-Info.plist
+      properties:
+        CFBundleDisplayName: English Companion
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        ECAppGroup: group.com.englishcompanion.spike
+    entitlements:
+      path: Generated/App.entitlements
+      properties:
+        com.apple.security.application-groups: [group.com.englishcompanion.spike]
+    dependencies:
+      - target: EnglishKeyboard
+  EnglishKeyboard:
+    type: app-extension
+    platform: iOS
+    sources: [EnglishKeyboard, Shared]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(EC_BUNDLE_ID).keyboard
+        APPLICATION_EXTENSION_API_ONLY: "YES"
+    info:
+      path: Generated/Keyboard-Info.plist
+      properties:
+        CFBundleDisplayName: English Companion
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        ECAppGroup: group.com.englishcompanion.spike
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.keyboard-service
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).KeyboardViewController
+          NSExtensionAttributes:
+            IsASCIICapable: false
+            PrefersRightToLeft: false
+            PrimaryLanguage: pt-BR
+            RequestsOpenAccess: true
+    entitlements:
+      path: Generated/Keyboard.entitlements
+      properties:
+        com.apple.security.application-groups: [group.com.englishcompanion.spike]
+    dependencies:
+      - package: CompanionCore
+schemes:
+  EnglishCompanion:
+    build:
+      targets:
+        EnglishCompanion: all

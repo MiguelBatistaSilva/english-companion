@@ -1,0 +1,12 @@
+.build/
+build/
+DerivedData/
+*.xcodeproj/
+*.ipa
+ios/**/Generated/
+.env
+*.p8
+*.p12
+*.mobileprovision
+__pycache__/
+.venv/
