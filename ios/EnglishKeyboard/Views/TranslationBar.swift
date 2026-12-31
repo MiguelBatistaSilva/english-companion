@@ -1,6 +1,6 @@
 import UIKit
 
-/// Faixa superior com a tradução e os botões.
+/// Faixa superior com a tradução. A própria frase é o botão: tocar nela troca o português pelo inglês.
 final class TranslationBar: UIView {
     enum State: Equatable {
         case hint(String)
@@ -9,20 +9,12 @@ final class TranslationBar: UIView {
         case applied(String)
     }
 
-    enum PrimaryAction { case translate, use, undo }
-
-    var onPrimary: ((PrimaryAction) -> Void)?
-    var onToggleAutomatic: (() -> Void)?
-    var onShowDiagnostics: (() -> Void)?
+    var onTap: (() -> Void)?
 
     var state = State.hint("") { didSet { refresh() } }
-    var isAutomatic = true { didSet { refresh() } }
 
     /// Rola quando a tradução não cabe na faixa.
     private let textView = UITextView()
-    private let automaticButton = UIButton(type: .system)
-    private let primaryButton = UIButton(type: .system)
-    private var primaryAction = PrimaryAction.translate
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -30,36 +22,16 @@ final class TranslationBar: UIView {
         textView.isSelectable = false
         textView.backgroundColor = UIColor(white: 0.5, alpha: 0.01)
         textView.textContainerInset = .init(top: 6, left: 4, bottom: 4, right: 4)
-        textView.setContentHuggingPriority(.defaultLow, for: .horizontal)
-
-        automaticButton.addAction(
-            UIAction { [weak self] _ in self?.onToggleAutomatic?() }, for: .touchUpInside
-        )
-        primaryButton.addAction(UIAction { [weak self] _ in
-            guard let self else { return }
-            self.onPrimary?(self.primaryAction)
-        }, for: .touchUpInside)
-        automaticButton.addGestureRecognizer(
-            UILongPressGestureRecognizer(target: self, action: #selector(showDiagnostics))
-        )
-
-        let buttons = UIStackView(arrangedSubviews: [primaryButton, automaticButton])
-        buttons.axis = .vertical
-        buttons.distribution = .fillEqually
-        buttons.spacing = 4
-        for subview in [textView, buttons] {
-            subview.translatesAutoresizingMaskIntoConstraints = false
-            addSubview(subview)
-        }
+        textView.layer.cornerRadius = 8
+        textView.translatesAutoresizingMaskIntoConstraints = false
+        // O toque simples convive com a rolagem: arrastar não aciona a troca.
+        textView.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tap)))
+        addSubview(textView)
         NSLayoutConstraint.activate([
             textView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4),
-            textView.trailingAnchor.constraint(equalTo: buttons.leadingAnchor, constant: -4),
+            textView.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),
             textView.topAnchor.constraint(equalTo: topAnchor, constant: 4),
             textView.bottomAnchor.constraint(equalTo: bottomAnchor),
-            buttons.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
-            buttons.topAnchor.constraint(equalTo: topAnchor, constant: 6),
-            buttons.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -2),
-            buttons.widthAnchor.constraint(equalToConstant: 92),
         ])
         refresh()
     }
@@ -67,46 +39,27 @@ final class TranslationBar: UIView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) não é usado") }
 
-    @objc private func showDiagnostics(_ gesture: UILongPressGestureRecognizer) {
-        if gesture.state == .began { onShowDiagnostics?() }
+    @objc private func tap() {
+        onTap?()
     }
 
     private func refresh() {
-        var isPrimaryEnabled = true
+        var canUse = false
         switch state {
         case .hint(let text):
             show(text, color: .secondaryLabel, size: 14)
-            primaryAction = .translate
         case .working(let previous):
             show(previous ?? "Traduzindo…", color: .tertiaryLabel)
-            primaryAction = .use
-            isPrimaryEnabled = false
         case .result(let text):
             show(text, color: .label)
-            primaryAction = .use
+            canUse = true
         case .applied(let text):
-            show(text, color: .label)
-            primaryAction = .undo
+            show(text, color: .secondaryLabel)
         }
-
-        let title = switch primaryAction {
-        case .translate: "Traduzir"
-        case .use: "Usar"
-        case .undo: "Desfazer"
-        }
-        var primaryStyle = UIButton.Configuration.filled()
-        primaryStyle.title = title
-        primaryStyle.buttonSize = .small
-        primaryStyle.titleLineBreakMode = .byTruncatingTail
-        primaryButton.configuration = primaryStyle
-        primaryButton.isEnabled = isPrimaryEnabled
-
-        var automaticStyle: UIButton.Configuration = isAutomatic ? .tinted() : .gray()
-        automaticStyle.title = "Auto"
-        automaticStyle.buttonSize = .small
-        automaticButton.configuration = automaticStyle
-        automaticButton.accessibilityLabel = "Tradução automática"
-        automaticButton.accessibilityValue = isAutomatic ? "ligada" : "desligada"
+        // O fundo de tecla indica que a frase pode ser tocada.
+        textView.backgroundColor = canUse ? .regularKey : UIColor(white: 0.5, alpha: 0.01)
+        textView.accessibilityTraits = canUse ? .button : .staticText
+        textView.accessibilityHint = canUse ? "Troca o português pelo inglês" : nil
     }
 
     private func show(_ text: String, color: UIColor, size: CGFloat? = nil) {

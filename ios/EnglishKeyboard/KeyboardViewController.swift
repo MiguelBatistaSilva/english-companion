@@ -40,7 +40,7 @@ final class KeyboardViewController: UIInputViewController {
     private var runningSince: Date?
     private var shouldRunAgain = false
     private var lastResult: (source: String, translation: String)?
-    private var undo: Undo?
+    private var undo: Undo? { didSet { suggestionBar.canUndo = undo != nil } }
     private var replacedAt = Date.distantPast
     private var editedAt = Date.distantPast
     private var suggestionTask: Task<Void, Never>?
@@ -89,11 +89,12 @@ final class KeyboardViewController: UIInputViewController {
         keyboard.nextKeyboardButton.addTarget(
             self, action: #selector(handleInputModeList(from:with:)), for: .allTouchEvents
         )
-        bar.isAutomatic = isAutomatic
-        bar.onPrimary = { [weak self] action in self?.perform(action) }
-        bar.onToggleAutomatic = { [weak self] in self?.toggleAutomatic() }
+        bar.onTap = { [weak self] in self?.tapTranslation() }
+        suggestionBar.isAutomatic = isAutomatic
+        suggestionBar.onUndo = { [weak self] in self?.undoReplacement() }
+        suggestionBar.onToggleAutomatic = { [weak self] in self?.toggleAutomatic() }
         suggestionBar.onSelect = { [weak self] word in self?.useSuggestion(word) }
-        bar.onShowDiagnostics = { [weak self] in self?.showDiagnostics() }
+        suggestionBar.onShowDiagnostics = { [weak self] in self?.showDiagnostics() }
     }
 
     override func viewWillAppear(_ animated: Bool) {
@@ -303,7 +304,7 @@ final class KeyboardViewController: UIInputViewController {
         } else if isAutomatic || isRequested {
             run(pending.source)
         } else {
-            bar.state = .hint("Toque em Traduzir")
+            bar.state = .hint("Toque aqui para traduzir")
         }
     }
 
@@ -390,11 +391,11 @@ final class KeyboardViewController: UIInputViewController {
 
     // MARK: - Botões da barra
 
-    private func perform(_ action: TranslationBar.PrimaryAction) {
-        switch action {
-        case .translate: refreshTranslation(isRequested: true)
-        case .use: useTranslation()
-        case .undo: undoReplacement()
+    private func tapTranslation() {
+        switch bar.state {
+        case .hint: refreshTranslation(isRequested: true)
+        case .result: useTranslation()
+        case .working, .applied: break
         }
     }
 
@@ -467,7 +468,7 @@ final class KeyboardViewController: UIInputViewController {
 
     private func toggleAutomatic() {
         isAutomatic.toggle()
-        bar.isAutomatic = isAutomatic
+        suggestionBar.isAutomatic = isAutomatic
         refreshTranslation(isRequested: false)
     }
 
