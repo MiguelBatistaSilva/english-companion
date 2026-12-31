@@ -4,10 +4,11 @@ Situação: **arquitetura aprovada**; caminho gratuito escolhido. Prova técnica
 
 **Mudanças depois da prova técnica**
 - Tradução local exige Full Access (T1).
-- O WhatsApp informa só a última frase (T3). O teclado guarda em memória o que foi digitado nele para traduzir a mensagem inteira; texto colado ou digitado em outro teclado continua limitado.
+- O WhatsApp informa só a última frase (T3). O teclado guarda em memória o que foi digitado nele para traduzir a mensagem inteira; para texto colado ou digitado em outro teclado, a 0.4.0 lê a mensagem movendo o cursor e o devolve ao lugar.
 - Sem App Group na instalação gratuita (T4), as preferências ficam no próprio teclado. O compartilhamento com o app volta se houver conta paga.
-- Áudio aprovado (T5). Memória entre 17 e 18 MB (T2).
+- O áudio funciona (T5), mas saiu do teclado na 0.4.0 para dar espaço à tradução. Memória entre 17 e 18 MB (T2).
 - Botão "Usar" aprovado: troca o português pelo inglês, com "Desfazer".
+- Ortografia (0.4.0): sugestões do corretor do iOS; sozinho, o teclado só acrescenta acentos sem ambiguidade.
 Os riscos vêm antes das soluções, como pedido; por isso o item 9 da sua lista aparece como seção 2.
 
 **Como ler as afirmações:** `[Doc]` está na documentação oficial (links no fim). `[Relato]` vem de desenvolvedores, sem confirmação da Apple. `[Validar]` precisa de teste em iPhone. Metas e números de projeto são propostas minhas.

@@ -14,43 +14,57 @@ private func typed(_ text: String) -> Draft {
 @Suite struct DraftTests {
     @Test func keepsTheWholeMessageWhenTheAppReportsOnlyTheLastSentence() {
         var draft = typed("Dormiu bem? Como vai?")
-        draft.reconcile(contextBefore: "Como vai?", hasText: true)
+        #expect(draft.reconcile(contextBefore: "Como vai?", contextAfter: nil, hasText: true) == .complete)
         #expect(draft.pending?.source == "Dormiu bem? Como vai?")
         #expect(draft.pending?.deleteCount == 21)
     }
 
-    @Test func adoptsTextThatWasAlreadyInTheField() {
+    /// Relatado no iPhone: quebrar a linha e juntar de novo fazia sumir a segunda frase.
+    @Test func joiningLinesKeepsBothSentences() {
+        var draft = typed("Dormiu bem?\nComo vai?")
+        #expect(draft.reconcile(contextBefore: nil, contextAfter: "Como vai?", hasText: true) == .complete)
+        #expect(draft.before == "Dormiu bem?\n")
+        draft.deleteBackward()
+        draft.insert(" ")
+        #expect(draft.reconcile(contextBefore: "Dormiu bem? ", contextAfter: "Como vai?", hasText: true) == .complete)
+        #expect(draft.pending?.source == "Dormiu bem? Como vai?")
+    }
+
+    @Test func followsTheCursorAndKeepsTheRest() {
+        var draft = typed("Dormiu bem? Como vai?")
+        #expect(draft.reconcile(contextBefore: "Dormiu", contextAfter: " bem? ", hasText: true) == .complete)
+        #expect(draft.after == " bem? Como vai?")
+        draft.insert(" mesmo")
+        #expect(draft.pending?.source == "Dormiu mesmo bem? Como vai?")
+    }
+
+    @Test func choosesTheNearestPositionWhenTextRepeats() {
+        var draft = typed("oi oi oi")
+        _ = draft.reconcile(contextBefore: "oi", contextAfter: nil, hasText: true)
+        #expect(draft.after.isEmpty)
+    }
+
+    @Test func reportsTextThatDidNotComeFromThisKeyboard() {
         var draft = Draft()
-        draft.reconcile(contextBefore: "Oi. Tudo bem", hasText: true)
+        #expect(draft.reconcile(contextBefore: "Tudo bem", contextAfter: nil, hasText: true) == .partial)
+        #expect(draft.pending?.source == "Tudo bem")
+        draft.adopt(before: "Oi. Tudo bem", after: "")
+        #expect(draft.reconcile(contextBefore: "Tudo bem", contextAfter: nil, hasText: true) == .complete)
         #expect(draft.pending?.source == "Oi. Tudo bem")
     }
 
-    @Test func recoversWhenAKeystrokeWasMissed() {
-        var draft = typed("i")
-        draft.reconcile(contextBefore: "Oi", hasText: true)
-        #expect(draft.text == "Oi")
+    @Test func replacingASelectionRequiresANewReading() {
+        var draft = typed("Oi. Tudo bem")
+        draft.markUncertain()
+        draft.insert("x")
+        #expect(draft.reconcile(contextBefore: "x", contextAfter: nil, hasText: true) == .partial)
     }
 
     @Test func dropsTheOldMessageAfterSending() {
         var draft = typed("Mensagem antiga")
-        draft.reconcile(contextBefore: nil, hasText: false)
+        #expect(draft.reconcile(contextBefore: nil, contextAfter: nil, hasText: false) == .complete)
         draft.insert("Nova")
         #expect(draft.pending?.source == "Nova")
-    }
-
-    @Test func followsTheCursorWhenItMoves() {
-        var draft = typed("Dormiu bem? Como vai?")
-        draft.reconcile(contextBefore: "Dormiu", hasText: true)
-        #expect(draft.text == "Dormiu")
-    }
-
-    @Test func survivesAnEmptyContextOnlyAfterALineBreak() {
-        var draft = typed("Oi\n")
-        draft.reconcile(contextBefore: nil, hasText: true)
-        #expect(draft.text == "Oi\n")
-        var moved = typed("Oi")
-        moved.reconcile(contextBefore: "", hasText: true)
-        #expect(moved.text.isEmpty)
     }
 
     @Test func replacementKeepsTrailingSpaceAndIsNotTranslatedAgain() throws {
@@ -58,23 +72,32 @@ private func typed(_ text: String) -> Draft {
         let pending = try #require(draft.pending)
         #expect(pending.deleteCount == 8)
         #expect(draft.replace(pending, with: "Good morning") == "Good morning ")
-        #expect(draft.text == "Good morning ")
         #expect(draft.pending == nil)
         for character in "Até logo" { draft.insert(String(character)) }
-        draft.reconcile(contextBefore: "Good morning Até logo", hasText: true)
+        _ = draft.reconcile(contextBefore: "Good morning Até logo", contextAfter: nil, hasText: true)
         let next = try #require(draft.pending)
         #expect(next.source == "Até logo")
         #expect(next.deleteCount == 8)
     }
 
-    @Test func deletingIntoTheTranslationDoesNotBreakTheCount() throws {
+    @Test func replacementCoversTheTextAfterTheCursor() throws {
+        var draft = typed("Oi. Tchau")
+        _ = draft.reconcile(contextBefore: "Oi", contextAfter: ". ", hasText: true)
+        let pending = try #require(draft.pending)
+        #expect(pending.deleteCount == 9)
+        #expect(draft.replace(pending, with: "Hi. Bye") == "Hi. Bye")
+        #expect(draft.text == "Hi. Bye")
+    }
+
+    @Test func editingInsideTheTranslationKeepsItMarked() throws {
         var draft = typed("Oi")
         _ = draft.replace(try #require(draft.pending), with: "Hi")
-        draft.deleteBackward()
-        draft.insert("ola")
-        #expect(draft.pending?.source == "ola")
-        for _ in 0..<10 { draft.deleteBackward() }
-        #expect(draft.text.isEmpty)
+        _ = draft.reconcile(contextBefore: "H", contextAfter: "i", hasText: true)
+        draft.insert("e")
+        #expect(draft.pending == nil)
+        draft.deleteBackward(10)
+        #expect(draft.text == "i")
+        #expect(draft.pending == nil)
     }
 
     @Test func ignoresTextWithoutLettersOrTooLong() {
@@ -83,6 +106,84 @@ private func typed(_ text: String) -> Draft {
         let long = typed(String(repeating: "a", count: Draft.maximumLength + 1))
         #expect(long.pending == nil)
         #expect(long.isTooLong)
+    }
+}
+
+/// Imita o WhatsApp: informa só a frase do cursor e nada além de uma quebra de linha.
+@MainActor
+private final class SentenceWindow: TextWindow {
+    private let text: [Character]
+    private(set) var cursor: Int
+
+    init(_ text: String, cursor: Int? = nil) {
+        self.text = Array(text)
+        self.cursor = cursor ?? text.count
+    }
+
+    private func endsSentence(_ index: Int) -> Bool {
+        text[index] == "\n" || (text[index] == " " && index > 0 && ".!?".contains(text[index - 1]))
+    }
+
+    var contextBefore: String {
+        var start = cursor
+        if start > 0, text[start - 1] == "\n" { return "" }
+        while start > 0, start == cursor || !endsSentence(start - 1) { start -= 1 }
+        return String(text[start..<cursor])
+    }
+
+    var contextAfter: String {
+        var end = cursor
+        while end < text.count, text[end] != "\n" {
+            end += 1
+            if endsSentence(end - 1) { break }
+        }
+        return String(text[cursor..<end])
+    }
+
+    func moveCursor(by offset: Int) { cursor = min(max(cursor + offset, 0), text.count) }
+    func settle() async {}
+}
+
+@MainActor
+@Suite struct MessageReaderTests {
+    @Test(arguments: [
+        "Dormiu bem? Como vai?", "Oi", "Primeira linha\nSegunda. Terceira!", "Um. Dois. Três. Quatro.",
+    ])
+    func readsEverythingFromAnyPositionAndRestoresTheCursor(text: String) async throws {
+        for cursor in 0...text.count {
+            let window = SentenceWindow(text, cursor: cursor)
+            let message = try #require(await MessageReader.read(window))
+            #expect(message.before == String(text.prefix(cursor)))
+            #expect(message.after == String(text.dropFirst(cursor)))
+            #expect(window.cursor == cursor)
+        }
+    }
+
+    @Test func stopsAtEmojiWithoutLosingTheCursor() async throws {
+        let window = SentenceWindow("Oi 😀. Tudo bem?")
+        let message = try #require(await MessageReader.read(window))
+        #expect(message.before == "Tudo bem?")
+        #expect(window.cursor == 15)
+    }
+}
+
+@Suite struct WordCorrectionTests {
+    @Test func findsTheCurrentWord() {
+        #expect(WordCorrection.currentWord(in: "Oi, voce") == "voce")
+        #expect(WordCorrection.currentWord(in: "Oi ") == "")
+    }
+
+    @Test(arguments: [("Oi tudo bem", 3), ("Oi tudo ", 5), ("Oi", 2), ("", 1), ("  ", 2)])
+    func countsWordDeletion(text: String, expected: Int) {
+        #expect(WordCorrection.wordDeletionCount(in: text) == expected)
+    }
+
+    @Test func appliesOnlySafeAccentFixes() {
+        #expect(WordCorrection.accentFix(for: "voce", guesses: ["você", "voe"]) == "você")
+        #expect(WordCorrection.accentFix(for: "Nao", guesses: ["Não", "não"]) == "Não")
+        #expect(WordCorrection.accentFix(for: "NAO", guesses: ["não"]) == "NÃO")
+        #expect(WordCorrection.accentFix(for: "avo", guesses: ["avó", "avô"]) == nil)
+        #expect(WordCorrection.accentFix(for: "cassa", guesses: ["caça", "casa"]) == nil)
     }
 }
 

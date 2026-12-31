@@ -1,4 +1,3 @@
-import AVFoundation
 import CompanionCore
 import UIKit
 
@@ -6,7 +5,8 @@ import UIKit
 /// O texto digitado fica só na memória e é descartado quando o teclado sai da tela.
 final class KeyboardViewController: UIInputViewController {
     private enum Metrics {
-        static let barHeight: CGFloat = 62
+        static let barHeight: CGFloat = 76
+        static let suggestionsHeight: CGFloat = 34
         static let keysHeight: CGFloat = 216
         static let typingPause: Duration = .milliseconds(300)
         static let translationTimeout: TimeInterval = 6
@@ -21,11 +21,17 @@ final class KeyboardViewController: UIInputViewController {
         let draft: Draft
     }
 
+    private struct Correction {
+        let original: String
+        let fixed: String
+    }
+
     private static let automaticKey = "automaticTranslation"
 
     private let bar = TranslationBar()
+    private let suggestionBar = SuggestionBar()
     private let keyboard = KeyboardView()
-    private let synthesizer = AVSpeechSynthesizer()
+    private let spelling = SpellingAssistant()
 
     private var translator = Translator()
     private var draft = Draft()
@@ -37,6 +43,13 @@ final class KeyboardViewController: UIInputViewController {
     private var undo: Undo?
     private var replacedAt = Date.distantPast
     private var editedAt = Date.distantPast
+    private var suggestionTask: Task<Void, Never>?
+    /// Última correção automática; apagar logo em seguida a desfaz.
+    private var lastCorrection: Correction?
+    /// Enquanto o cursor é movido pelo teclado, as teclas esperam na fila.
+    private var isMovingCursor = false
+    private var queuedEdits: [() -> Void] = []
+    private var lastReadContext: (before: String, after: String)?
 
     /// Guardado no próprio teclado: a instalação gratuita não oferece área compartilhada com o app.
     private var isAutomatic: Bool {
@@ -48,11 +61,13 @@ final class KeyboardViewController: UIInputViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        for subview in [bar, keyboard] {
+        for subview in [bar, suggestionBar, keyboard] {
             subview.translatesAutoresizingMaskIntoConstraints = false
             view.addSubview(subview)
         }
-        let height = view.heightAnchor.constraint(equalToConstant: Metrics.barHeight + Metrics.keysHeight)
+        let height = view.heightAnchor.constraint(equalToConstant:
+            Metrics.barHeight + Metrics.suggestionsHeight + Metrics.keysHeight
+        )
         height.priority = .init(999)
         NSLayoutConstraint.activate([
             height,
@@ -60,7 +75,11 @@ final class KeyboardViewController: UIInputViewController {
             bar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             bar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             bar.heightAnchor.constraint(equalToConstant: Metrics.barHeight),
-            keyboard.topAnchor.constraint(equalTo: bar.bottomAnchor),
+            suggestionBar.topAnchor.constraint(equalTo: bar.bottomAnchor),
+            suggestionBar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            suggestionBar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            suggestionBar.heightAnchor.constraint(equalToConstant: Metrics.suggestionsHeight),
+            keyboard.topAnchor.constraint(equalTo: suggestionBar.bottomAnchor),
             keyboard.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             keyboard.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             keyboard.bottomAnchor.constraint(equalTo: view.bottomAnchor),
@@ -72,8 +91,8 @@ final class KeyboardViewController: UIInputViewController {
         )
         bar.isAutomatic = isAutomatic
         bar.onPrimary = { [weak self] action in self?.perform(action) }
-        bar.onSpeak = { [weak self] in self?.speak() }
         bar.onToggleAutomatic = { [weak self] in self?.toggleAutomatic() }
+        suggestionBar.onSelect = { [weak self] word in self?.useSuggestion(word) }
         bar.onShowDiagnostics = { [weak self] in self?.showDiagnostics() }
     }
 
@@ -94,13 +113,13 @@ final class KeyboardViewController: UIInputViewController {
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         keyboard.cancelPresses()
-        synthesizer.stopSpeaking(at: .immediate)
         clear()
     }
 
     override func textDidChange(_ textInput: (any UITextInput)?) {
         super.textDidChange(textInput)
         updateField()
+        guard !isMovingCursor else { return }
         guard Date().timeIntervalSince(replacedAt) > Metrics.replacementSettling else { return }
         // Logo após uma tecla o iOS ainda pode informar o campo como vazio.
         if !textDocumentProxy.hasText, Date().timeIntervalSince(editedAt) > Metrics.editSettling {
@@ -113,6 +132,12 @@ final class KeyboardViewController: UIInputViewController {
 
     private func clear() {
         pauseTask?.cancel()
+        suggestionTask?.cancel()
+        suggestionBar.suggestions = []
+        queuedEdits = []
+        isMovingCursor = false
+        lastReadContext = nil
+        lastCorrection = nil
         gate.invalidate()
         draft.reset()
         undo = nil
@@ -136,14 +161,28 @@ final class KeyboardViewController: UIInputViewController {
 
     // MARK: - Edição
 
+    /// Aplica a edição agora ou depois que o cursor voltar ao lugar.
+    private func edit(_ action: @escaping () -> Void) {
+        if isMovingCursor { queuedEdits.append(action) } else { action() }
+    }
+
+    private func finishMovingCursor() {
+        isMovingCursor = false
+        let edits = queuedEdits
+        queuedEdits = []
+        edits.forEach { $0() }
+    }
+
     private func prepareForEdit() {
         undo = nil
+        lastCorrection = nil
         replacedAt = .distantPast
-        editedAt = Date()
-        // Campo vazio é mensagem nova; seleção é substituída. Nos dois casos o rascunho não vale mais.
-        if !textDocumentProxy.hasText || !(textDocumentProxy.selectedText ?? "").isEmpty {
+        // Campo vazio é mensagem nova. Logo após uma tecla o iOS ainda pode informar vazio.
+        if !textDocumentProxy.hasText, Date().timeIntervalSince(editedAt) > Metrics.editSettling {
             draft.reset()
         }
+        if !(textDocumentProxy.selectedText ?? "").isEmpty { draft.markUncertain() }
+        editedAt = Date()
     }
 
     private func insert(_ text: String) {
@@ -153,23 +192,72 @@ final class KeyboardViewController: UIInputViewController {
         contentChanged()
     }
 
-    private func deleteBackward() {
+    private func delete(_ count: Int) {
         prepareForEdit()
-        textDocumentProxy.deleteBackward()
-        draft.deleteBackward()
+        for _ in 0..<count { textDocumentProxy.deleteBackward() }
+        draft.deleteBackward(count)
         contentChanged()
+    }
+
+    private var textBeforeCursor: String {
+        draft.before.isEmpty ? textDocumentProxy.documentContextBeforeInput ?? "" : draft.before
     }
 
     private func contentChanged() {
         updateAutomaticShift()
+        scheduleSuggestions()
         scheduleTranslation()
+    }
+
+    // MARK: - Ortografia
+
+    private var allowsSpelling: Bool {
+        textDocumentProxy.autocorrectionType != UITextAutocorrectionType.no
+            && FieldPolicy.allowsTranslation(textDocumentProxy)
+    }
+
+    private func scheduleSuggestions() {
+        suggestionTask?.cancel()
+        suggestionTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(80))
+            guard !Task.isCancelled, let self else { return }
+            let word = WordCorrection.currentWord(in: self.textBeforeCursor)
+            self.suggestionBar.suggestions = self.allowsSpelling ? self.spelling.suggestions(for: word) : []
+        }
+    }
+
+    private func useSuggestion(_ suggestion: String) {
+        edit { [weak self] in
+            guard let self else { return }
+            let word = WordCorrection.currentWord(in: self.textBeforeCursor)
+            guard !word.isEmpty else { return }
+            self.delete(word.count)
+            self.insert(suggestion + " ")
+        }
+    }
+
+    /// Termina a palavra com espaço ou pontuação, corrigindo acentos que faltam.
+    private func insertSeparator(_ separator: String) {
+        let word = WordCorrection.currentWord(in: textBeforeCursor)
+        guard allowsSpelling, let fixed = spelling.automaticFix(for: word) else {
+            insert(separator)
+            return
+        }
+        delete(word.count)
+        insert(fixed + separator)
+        lastCorrection = Correction(original: word, fixed: fixed + separator)
+    }
+
+    private func revert(_ correction: Correction) {
+        spelling.ignore(correction.original)
+        delete(correction.fixed.count)
+        insert(correction.original)
     }
 
     private func updateAutomaticShift() {
         guard keyboard.shift != .locked else { return }
-        let context = draft.text.isEmpty ? textDocumentProxy.documentContextBeforeInput ?? "" : draft.text
         let isAllowed = textDocumentProxy.autocapitalizationType != UITextAutocapitalizationType.none
-        let shift: ShiftState = isAllowed && Capitalization.startsSentence(after: context) ? .on : .off
+        let shift: ShiftState = isAllowed && Capitalization.startsSentence(after: textBeforeCursor) ? .on : .off
         if keyboard.shift != shift { keyboard.shift = shift }
     }
 
@@ -179,7 +267,7 @@ final class KeyboardViewController: UIInputViewController {
         pauseTask?.cancel()
         guard undo == nil else { return }
         gate.invalidate()
-        if case .result(let text, _) = bar.state { bar.state = .working(previous: text) }
+        if case .result(let text) = bar.state { bar.state = .working(previous: text) }
         pauseTask = Task { [weak self] in
             try? await Task.sleep(for: Metrics.typingPause)
             guard !Task.isCancelled else { return }
@@ -188,19 +276,20 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func refreshTranslation(isRequested: Bool) {
-        guard undo == nil else { return }
+        guard undo == nil, !isMovingCursor else { return }
         gate.invalidate()
         guard FieldPolicy.allowsTranslation(textDocumentProxy) else {
             draft.reset()
             bar.state = .hint("Tradução desativada neste campo")
             return
         }
-        draft.reconcile(
-            contextBefore: textDocumentProxy.documentContextBeforeInput,
-            hasText: textDocumentProxy.hasText
-        )
+        let match = reconcileDraft()
         guard hasFullAccess else {
             bar.state = .hint("Para traduzir, ligue o Acesso Total nos Ajustes. Digitar funciona sem ele.")
+            return
+        }
+        if match == .partial, shouldReadMessage() {
+            readMessage(isRequested: isRequested)
             return
         }
         guard let pending = draft.pending else {
@@ -215,6 +304,38 @@ final class KeyboardViewController: UIInputViewController {
             run(pending.source)
         } else {
             bar.state = .hint("Toque em Traduzir")
+        }
+    }
+
+    private func reconcileDraft() -> Draft.Match {
+        draft.reconcile(
+            contextBefore: textDocumentProxy.documentContextBeforeInput,
+            contextAfter: textDocumentProxy.documentContextAfterInput,
+            hasText: textDocumentProxy.hasText
+        )
+    }
+
+    /// Evita reler sem parar um campo que não corresponde ao que foi lido.
+    private func shouldReadMessage() -> Bool {
+        guard (textDocumentProxy.selectedText ?? "").isEmpty else { return false }
+        let window = ProxyWindow(proxy: textDocumentProxy)
+        guard let last = lastReadContext else { return true }
+        return last != (window.contextBefore, window.contextAfter)
+    }
+
+    /// Texto colado ou escrito antes de abrir o teclado: percorre a mensagem para ler tudo.
+    private func readMessage(isRequested: Bool) {
+        isMovingCursor = true
+        let window = ProxyWindow(proxy: textDocumentProxy)
+        lastReadContext = (window.contextBefore, window.contextAfter)
+        Task { [weak self] in
+            let message = await MessageReader.read(window)
+            // Se o teclado fechou durante a leitura, o texto lido é descartado.
+            guard let self, self.isMovingCursor else { return }
+            if let message { self.draft.adopt(before: message.before, after: message.after) }
+            let hasQueuedEdits = !self.queuedEdits.isEmpty
+            self.finishMovingCursor()
+            if !hasQueuedEdits { self.refreshTranslation(isRequested: isRequested) }
         }
     }
 
@@ -257,9 +378,7 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func show(_ translation: String) {
-        // Com texto depois do cursor, trocar a mensagem deixaria um resto em português.
-        let after = textDocumentProxy.documentContextAfterInput ?? ""
-        bar.state = .result(translation, canUse: after.allSatisfy(\.isWhitespace))
+        bar.state = .result(translation)
     }
 
     private static func message(for error: any Error) -> String {
@@ -280,23 +399,48 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func useTranslation() {
+        guard !isMovingCursor else { return }
         // Confere o campo antes de apagar: só troca o texto que gerou esta tradução.
-        draft.reconcile(
-            contextBefore: textDocumentProxy.documentContextBeforeInput,
-            hasText: textDocumentProxy.hasText
-        )
-        guard let pending = draft.pending, let lastResult, lastResult.source == pending.source else {
+        guard reconcileDraft() == .complete || !shouldReadMessage(),
+              let pending = draft.pending, let lastResult, lastResult.source == pending.source
+        else {
             refreshTranslation(isRequested: true)
             return
         }
         pauseTask?.cancel()
         gate.invalidate()
+        guard !draft.after.isEmpty else {
+            replace(pending, with: lastResult.translation)
+            return
+        }
+        isMovingCursor = true
+        let window = ProxyWindow(proxy: textDocumentProxy)
+        window.moveCursor(by: draft.after.count)
+        Task { [weak self] in
+            await window.settle()
+            await window.settle()
+            guard let self, self.isMovingCursor else { return }
+            var moved = self.draft
+            moved.moveToEnd()
+            if window.contextAfter.isEmpty, moved.before.hasSuffix(window.contextBefore) {
+                self.draft = moved
+                self.replace(pending, with: lastResult.translation)
+            } else {
+                self.bar.state = .hint("Leve o cursor até o fim da mensagem e tente de novo")
+            }
+            self.finishMovingCursor()
+        }
+    }
+
+    /// Exige o cursor no fim da mensagem.
+    private func replace(_ pending: Draft.Pending, with translation: String) {
         let previous = draft
         let original = String(draft.text.suffix(pending.deleteCount))
-        let inserted = draft.replace(pending, with: lastResult.translation)
+        let inserted = draft.replace(pending, with: translation)
         replaceText(deleting: pending.deleteCount, inserting: inserted)
         undo = Undo(original: original, insertedCount: inserted.count, draft: previous)
-        bar.state = .applied(lastResult.translation)
+        suggestionBar.suggestions = []
+        bar.state = .applied(translation)
         updateAutomaticShift()
     }
 
@@ -327,43 +471,50 @@ final class KeyboardViewController: UIInputViewController {
         refreshTranslation(isRequested: false)
     }
 
-    private func speak() {
-        guard let translation = lastResult?.translation else { return }
-        synthesizer.stopSpeaking(at: .immediate)
-        try? AVAudioSession.sharedInstance().setCategory(.playback, options: .duckOthers)
-        let utterance = AVSpeechUtterance(string: translation)
-        utterance.voice = AVSpeechSynthesisVoice(language: "en-US")
-        synthesizer.speak(utterance)
-    }
-
     /// Aparece ao segurar "Auto". Não inclui nada do que foi digitado.
     private func showDiagnostics() {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
-        bar.state = .hint("v\(version), iOS \(UIDevice.current.systemVersion)\n\(MemoryMeter.summary())")
+        bar.state = .hint("v\(version), iOS \(UIDevice.current.systemVersion)\n\(MemoryMeter.summary())\nCorretor: \(spelling.isAvailable ? "ativo" : "indisponível")")
     }
 }
 
 extension KeyboardViewController: KeyboardViewDelegate {
     func keyboardView(_ view: KeyboardView, didInsert text: String) {
-        insert(text)
+        edit { [weak self] in
+            if [".", ",", "?", "!"].contains(text) { self?.insertSeparator(text) } else { self?.insert(text) }
+        }
     }
 
     func keyboardViewDidTapSpace(_ view: KeyboardView) {
-        if view.page == .letters, Capitalization.shouldInsertPeriod(after: draft.text) {
-            deleteBackward()
-            insert(". ")
-        } else {
-            insert(" ")
+        let isTypingLetters = view.page == .letters
+        edit { [weak self] in
+            guard let self else { return }
+            if isTypingLetters, Capitalization.shouldInsertPeriod(after: self.draft.before) {
+                self.delete(1)
+                self.insert(". ")
+            } else {
+                self.insertSeparator(" ")
+            }
         }
         view.show(.letters)
     }
 
     func keyboardViewDidTapEnter(_ view: KeyboardView) {
-        insert("\n")
+        edit { [weak self] in self?.insert("\n") }
         view.show(.letters)
     }
 
     func keyboardViewDidDeleteBackward(_ view: KeyboardView) {
-        deleteBackward()
+        edit { [weak self] in
+            guard let self else { return }
+            if let correction = self.lastCorrection { self.revert(correction) } else { self.delete(1) }
+        }
+    }
+
+    func keyboardViewDidDeleteWord(_ view: KeyboardView) {
+        edit { [weak self] in
+            guard let self else { return }
+            self.delete(WordCorrection.wordDeletionCount(in: self.textBeforeCursor))
+        }
     }
 }

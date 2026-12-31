@@ -7,6 +7,7 @@ protocol KeyboardViewDelegate: AnyObject {
     func keyboardViewDidTapSpace(_ view: KeyboardView)
     func keyboardViewDidTapEnter(_ view: KeyboardView)
     func keyboardViewDidDeleteBackward(_ view: KeyboardView)
+    func keyboardViewDidDeleteWord(_ view: KeyboardView)
 }
 
 /// Desenha as teclas e trata todos os toques. Uma tecla é confirmada ao soltar o dedo ou quando
@@ -199,8 +200,14 @@ final class KeyboardView: UIView {
     private func repeatDelete(_ press: Press, after delay: TimeInterval, count: Int) {
         press.timer = schedule(after: delay) { [weak self, weak press] in
             guard let self, let press else { return }
-            self.delegate?.keyboardViewDidDeleteBackward(self)
-            self.repeatDelete(press, after: count > 15 ? 0.05 : 0.1, count: count + 1)
+            // Como no teclado da Apple: depois de algumas letras, passa a apagar palavras.
+            let deletesWords = count >= 10
+            if deletesWords {
+                self.delegate?.keyboardViewDidDeleteWord(self)
+            } else {
+                self.delegate?.keyboardViewDidDeleteBackward(self)
+            }
+            self.repeatDelete(press, after: deletesWords ? 0.22 : 0.1, count: count + 1)
         }
     }
 

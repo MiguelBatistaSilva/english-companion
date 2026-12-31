@@ -5,41 +5,33 @@ final class TranslationBar: UIView {
     enum State: Equatable {
         case hint(String)
         case working(previous: String?)
-        case result(String, canUse: Bool)
+        case result(String)
         case applied(String)
     }
 
     enum PrimaryAction { case translate, use, undo }
 
     var onPrimary: ((PrimaryAction) -> Void)?
-    var onSpeak: (() -> Void)?
     var onToggleAutomatic: (() -> Void)?
     var onShowDiagnostics: (() -> Void)?
 
     var state = State.hint("") { didSet { refresh() } }
     var isAutomatic = true { didSet { refresh() } }
 
-    private let label = UILabel()
+    /// Rola quando a tradução não cabe na faixa.
+    private let textView = UITextView()
     private let automaticButton = UIButton(type: .system)
-    private let speakButton = UIButton(type: .system)
     private let primaryButton = UIButton(type: .system)
     private var primaryAction = PrimaryAction.translate
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        label.numberOfLines = 3
-        label.adjustsFontSizeToFitWidth = true
-        label.minimumScaleFactor = 0.7
-        label.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        textView.isEditable = false
+        textView.isSelectable = false
+        textView.backgroundColor = UIColor(white: 0.5, alpha: 0.01)
+        textView.textContainerInset = .init(top: 6, left: 4, bottom: 4, right: 4)
+        textView.setContentHuggingPriority(.defaultLow, for: .horizontal)
 
-        var speakStyle = UIButton.Configuration.plain()
-        speakStyle.image = UIImage(systemName: "speaker.wave.2.fill")
-        speakStyle.contentInsets = .init(top: 8, leading: 8, bottom: 8, trailing: 8)
-        speakButton.configuration = speakStyle
-        speakButton.accessibilityLabel = "Ouvir em inglês"
-
-        speakButton.addAction(UIAction { [weak self] _ in self?.onSpeak?() }, for: .touchUpInside)
         automaticButton.addAction(
             UIAction { [weak self] _ in self?.onToggleAutomatic?() }, for: .touchUpInside
         )
@@ -51,20 +43,24 @@ final class TranslationBar: UIView {
             UILongPressGestureRecognizer(target: self, action: #selector(showDiagnostics))
         )
 
-        let stack = UIStackView(arrangedSubviews: [label, speakButton, automaticButton, primaryButton])
-        stack.alignment = .center
-        stack.spacing = 4
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(stack)
-        NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
-            stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
-            stack.topAnchor.constraint(equalTo: topAnchor, constant: 4),
-            stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -2),
-        ])
-        for button in [speakButton, automaticButton, primaryButton] {
-            button.setContentCompressionResistancePriority(.required, for: .horizontal)
+        let buttons = UIStackView(arrangedSubviews: [primaryButton, automaticButton])
+        buttons.axis = .vertical
+        buttons.distribution = .fillEqually
+        buttons.spacing = 4
+        for subview in [textView, buttons] {
+            subview.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(subview)
         }
+        NSLayoutConstraint.activate([
+            textView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4),
+            textView.trailingAnchor.constraint(equalTo: buttons.leadingAnchor, constant: -4),
+            textView.topAnchor.constraint(equalTo: topAnchor, constant: 4),
+            textView.bottomAnchor.constraint(equalTo: bottomAnchor),
+            buttons.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
+            buttons.topAnchor.constraint(equalTo: topAnchor, constant: 6),
+            buttons.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -2),
+            buttons.widthAnchor.constraint(equalToConstant: 92),
+        ])
         refresh()
     }
 
@@ -76,34 +72,23 @@ final class TranslationBar: UIView {
     }
 
     private func refresh() {
-        var hasTranslation = false
         var isPrimaryEnabled = true
-        label.textColor = .label
-        label.font = .systemFont(ofSize: 17, weight: .medium)
-
         switch state {
         case .hint(let text):
-            label.text = text
-            label.font = .systemFont(ofSize: 14)
-            label.textColor = .secondaryLabel
+            show(text, color: .secondaryLabel, size: 14)
             primaryAction = .translate
         case .working(let previous):
-            label.text = previous ?? "Traduzindo…"
-            label.textColor = .tertiaryLabel
+            show(previous ?? "Traduzindo…", color: .tertiaryLabel)
             primaryAction = .use
             isPrimaryEnabled = false
-        case .result(let text, let canUse):
-            label.text = text
-            hasTranslation = true
+        case .result(let text):
+            show(text, color: .label)
             primaryAction = .use
-            isPrimaryEnabled = canUse
         case .applied(let text):
-            label.text = text
-            hasTranslation = true
+            show(text, color: .label)
             primaryAction = .undo
         }
 
-        speakButton.isHidden = !hasTranslation
         let title = switch primaryAction {
         case .translate: "Traduzir"
         case .use: "Usar"
@@ -112,6 +97,7 @@ final class TranslationBar: UIView {
         var primaryStyle = UIButton.Configuration.filled()
         primaryStyle.title = title
         primaryStyle.buttonSize = .small
+        primaryStyle.titleLineBreakMode = .byTruncatingTail
         primaryButton.configuration = primaryStyle
         primaryButton.isEnabled = isPrimaryEnabled
 
@@ -121,5 +107,16 @@ final class TranslationBar: UIView {
         automaticButton.configuration = automaticStyle
         automaticButton.accessibilityLabel = "Tradução automática"
         automaticButton.accessibilityValue = isAutomatic ? "ligada" : "desligada"
+    }
+
+    private func show(_ text: String, color: UIColor, size: CGFloat? = nil) {
+        textView.font = .systemFont(ofSize: size ?? (text.count > 90 ? 15 : 17), weight: size == nil ? .medium : .regular)
+        textView.textColor = color
+        guard textView.text != text else { return }
+        textView.text = text
+        // Mostra o fim da tradução, que corresponde ao que acabou de ser digitado.
+        textView.layoutIfNeeded()
+        let overflow = textView.contentSize.height - textView.bounds.height
+        textView.setContentOffset(CGPoint(x: 0, y: max(overflow, 0)), animated: false)
     }
 }

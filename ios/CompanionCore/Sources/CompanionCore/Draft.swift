@@ -1,7 +1,7 @@
-/// Rascunho da mensagem antes do cursor.
+/// Mensagem que está sendo escrita, com a posição do cursor.
 ///
-/// Alguns apps, como o WhatsApp, entregam ao teclado só a última frase. O rascunho guarda o que
-/// foi digitado aqui e usa o contexto do iOS para confirmar que o texto ainda é o mesmo.
+/// Alguns apps, como o WhatsApp, entregam ao teclado só a frase onde está o cursor. O rascunho
+/// guarda a mensagem inteira e usa esse trecho para confirmar o texto e localizar o cursor.
 /// Fica só na memória e deve ser zerado quando o teclado sai da tela.
 public struct Draft: Equatable, Sendable {
     public static let maximumLength = 500
@@ -9,14 +9,25 @@ public struct Draft: Equatable, Sendable {
     /// Trecho em português que pode ser trocado pela tradução.
     public struct Pending: Equatable, Sendable {
         public let source: String
-        /// Caracteres a apagar antes do cursor, incluindo os espaços no fim.
+        /// Caracteres a apagar com o cursor no fim da mensagem, incluindo os espaços finais.
         public let deleteCount: Int
         public let trailingSpace: String
     }
 
-    public private(set) var text = ""
+    public enum Match: Equatable, Sendable {
+        /// O rascunho corresponde à mensagem inteira.
+        case complete
+        /// Há texto que não passou por este teclado; convém ler a mensagem com `MessageReader`.
+        case partial
+    }
+
+    public private(set) var before = ""
+    public private(set) var after = ""
     /// Início do texto que já foi trocado por inglês e não deve ser traduzido de novo.
     private var translatedCount = 0
+    private var isUncertain = false
+
+    public var text: String { before + after }
 
     public init() {}
 
@@ -24,33 +35,75 @@ public struct Draft: Equatable, Sendable {
         self = Draft()
     }
 
-    public mutating func insert(_ newText: String) {
-        text += newText
+    /// O texto mudou de um jeito que o teclado não acompanha, como ao substituir uma seleção.
+    public mutating func markUncertain() {
+        isUncertain = true
     }
 
-    public mutating func deleteBackward() {
-        guard !text.isEmpty else { return }
-        text.removeLast()
-        translatedCount = min(translatedCount, text.count)
+    public mutating func insert(_ newText: String) {
+        if before.count < translatedCount { translatedCount += newText.count }
+        before += newText
+    }
+
+    public mutating func deleteBackward(_ count: Int = 1) {
+        for _ in 0..<min(count, before.count) {
+            if before.count <= translatedCount { translatedCount -= 1 }
+            before.removeLast()
+        }
+    }
+
+    public mutating func moveToEnd() {
+        before += after
+        after = ""
+    }
+
+    /// Substitui o rascunho pela mensagem lida diretamente do campo.
+    public mutating func adopt(before newBefore: String, after newAfter: String) {
+        let newText = newBefore + newAfter
+        if translatedCount > 0, newText.hasSuffix(text) {
+            translatedCount += newText.count - text.count
+        } else {
+            translatedCount = 0
+        }
+        before = newBefore
+        after = newAfter
+        isUncertain = false
     }
 
     /// Confere o rascunho com o que o iOS mostra. Chame só depois de uma pausa na digitação:
     /// durante a digitação rápida o contexto do iOS chega atrasado.
-    public mutating func reconcile(contextBefore: String?, hasText: Bool) {
-        guard hasText else { return reset() }
-        let context = contextBefore ?? ""
-        if context.isEmpty {
-            // Depois de uma quebra de linha o iOS pode não informar contexto algum.
-            if text.last?.isWhitespace != true { reset() }
-        } else if text.hasSuffix(context) {
-            return
-        } else if context.hasSuffix(text) {
-            if translatedCount > 0 { translatedCount += context.count - text.count }
-            text = context
-        } else {
+    public mutating func reconcile(
+        contextBefore: String?, contextAfter: String?, hasText: Bool
+    ) -> Match {
+        guard hasText else {
             reset()
-            text = context
+            return .complete
         }
+        let contextBefore = contextBefore ?? ""
+        let contextAfter = contextAfter ?? ""
+        if !isUncertain, !text.isEmpty,
+           let position = cursorPosition(before: contextBefore, after: contextAfter) {
+            let full = text
+            before = String(full.prefix(position))
+            after = String(full.dropFirst(position))
+            return .complete
+        }
+        adopt(before: contextBefore, after: contextAfter)
+        return .partial
+    }
+
+    /// Posição compatível com o contexto mais próxima de onde o cursor estava.
+    private func cursorPosition(before contextBefore: String, after contextAfter: String) -> Int? {
+        let full = Array(text)
+        let left = Array(contextBefore)
+        let right = Array(contextAfter)
+        guard left.count + right.count <= full.count else { return nil }
+        return (left.count...(full.count - right.count))
+            .filter { position in
+                full[(position - left.count)..<position].elementsEqual(left)
+                    && full[position..<(position + right.count)].elementsEqual(right)
+            }
+            .min { abs($0 - before.count) < abs($1 - before.count) }
     }
 
     public var pending: Pending? {
@@ -69,12 +122,13 @@ public struct Draft: Equatable, Sendable {
         text.count - translatedCount > Self.maximumLength
     }
 
-    /// Registra a troca do trecho pendente. Devolve o texto a inserir no campo.
+    /// Registra a troca do trecho pendente, com o cursor no fim. Devolve o texto a inserir.
     public mutating func replace(_ pending: Pending, with translation: String) -> String {
+        moveToEnd()
         let inserted = translation + pending.trailingSpace
-        text.removeLast(min(pending.deleteCount, text.count))
-        text += inserted
-        translatedCount = text.count
+        before.removeLast(min(pending.deleteCount, before.count))
+        before += inserted
+        translatedCount = before.count
         return inserted
     }
 }
