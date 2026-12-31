@@ -17,7 +17,7 @@ Os riscos vêm antes das soluções, como pedido; por isso o item 9 da sua lista
 | Alternar para outro teclado | Sim | Obrigatório. O sistema informa quando a tecla precisa aparecer `[Doc]` |
 | Área superior de tradução | Sim | Só dentro da área do próprio teclado `[Doc]` |
 | Tradução automática | Sim | Sobre o trecho próximo ao cursor, não sobre a conversa |
-| Tradução no aparelho | Provável | iOS 26+, idiomas já baixados. Uso em teclado: `[Validar]` |
+| Tradução no aparelho | **Sim, com Full Access** | iOS 26+, idiomas já baixados. Confirmado em iPhone (T1) |
 | Tradução por IA | Sim | Full Access + consentimento explícito |
 | Consulta de palavra | Sim, adaptada | O teclado não seleciona texto do app. O usuário toca nas palavras **exibidas na nossa barra** |
 | Pronúncia em áudio | Condicional | Sem Full Access não há acesso ao alto-falante `[Doc]`. Com ele: `[Validar]` |
@@ -30,14 +30,16 @@ O framework Translation da Apple processa o texto no dispositivo e, desde o iOS 
 
 | | No aparelho | IA na nuvem |
 |---|---|---|
-| Full Access | Não deve exigir `[Validar]` | Obrigatório |
+| Full Access | Obrigatório, segundo o T1 | Obrigatório |
 | Privacidade | Texto não sai do iPhone | Texto passa pelo backend e pelo provedor |
 | Custo por uso | Zero | Por token |
 | Offline | Sim | Não |
 | Naturalidade e gírias | A medir | Expectativa de ser melhor; a medir |
 | iOS mínimo | 26.0 | Não depende disso |
 
-O teste desta hipótese é a primeira coisa a fazer. Se falhar, a tradução passa a depender da nuvem; sem Full Access, o produto seria apenas um teclado comum.
+**Resultado do T1 (31/12/2026, instalação gratuita):** no teclado, a tradução falhou com `unsupportedSourceLanguage` com Full Access desligado e funcionou em 673 ms com ele ligado. No app, funcionou. A documentação da Apple não descreve essa exigência.
+
+Consequência: sem Full Access o produto é um teclado comum, que digita mas não traduz. O motor local continua sendo o padrão, porque o texto não sai do iPhone. Isso precisa ficar claro na tela de ativação.
 
 ---
 
@@ -45,12 +47,12 @@ O teste desta hipótese é a primeira coisa a fazer. Se falhar, a tradução pas
 
 | # | Risco | Impacto | Prob. | Resposta |
 |---|---|---|---|---|
-| R1 | Translation não funcionar dentro da extensão. A documentação não trata do caso; encontrei só um relato de uso | Alto | Média | Testar antes de tudo (T1) |
+| R1 | Translation só funciona no teclado com Full Access (T1); uma versão futura do iOS pode mudar isso | Alto | Média | Teclado digita sem Full Access; nuvem como alternativa; repetir o T1 a cada versão do iOS |
 | R2 | **Perda da experiência do teclado Apple**: autocorreção, digitação por deslize e ditado não vêm prontos | Alto | Certa | MVP com acentos e digitação confiável; decidir autocorreção (dúvida 3) |
 | R3 | Contexto incompleto: a API devolve o texto "ao redor" do cursor, sem garantir o campo inteiro. Há relato de só duas frases após colar `[Relato]` | Médio | Alta | Traduzir a frase atual; nunca prometer o texto todo |
 | R4 | Encerramento por memória. A Apple não publica o limite; relatos vão de 30 a 60 MB `[Relato]` | Alto | Média | UIKit puro, sem bibliotecas pesadas; meta de 30 MB; medir em aparelho |
 | R5 | Rejeição na App Store: 4.4.1 (Full Access) ou 5.1.2(i) (IA de terceiros sem consentimento claro) | Alto | Média | Funcionar sem Full Access; tela de consentimento que nomeia o provedor |
-| R6 | Usuário recusar Full Access, pois o aviso do iOS assusta | Alto | Alta | Tudo que é essencial funciona sem ele |
+| R6 | Usuário recusar Full Access, pois o aviso do iOS assusta | Alto | Alta | A digitação funciona sem ele; explicar que a tradução é local e que nada sai do iPhone |
 | R7 | Áudio não tocar a partir do teclado | Médio | Média | Testar (T5); se falhar, sai do MVP |
 | R8 | Digitação travar ou perder letras | Alto | Média | Tradução nunca roda na thread principal; teste de digitação rápida |
 | R9 | App hospedeiro bloquear teclados, ou o iOS trocar o teclado em campos de senha e telefone `[Doc]` | Baixo | Certa | Explicar no app; sem contorno |
@@ -448,7 +450,8 @@ O MVP cobre as Fases 1 a 3. Consulta de palavras e áudio ficam para a Fase 4.
 
 **Teclado**
 - [ ] Digita letras, acentos do português, números e símbolos; shift, enter, espaço, backspace contínuo e troca de teclado funcionam.
-- [ ] Digita e traduz pelo motor local com Full Access **desligado**.
+- [ ] Com Full Access **desligado**, digita normalmente e explica como ativar a tradução.
+- [ ] Com Full Access **ligado**, traduz pelo motor local sem usar a rede.
 - [ ] 200 caracteres em digitação rápida com dois polegares, sem perda ou inversão.
 - [ ] Resposta visual da tecla em até 50 ms, mesmo durante uma tradução.
 

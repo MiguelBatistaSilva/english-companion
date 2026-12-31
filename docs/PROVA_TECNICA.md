@@ -24,8 +24,8 @@ Use só frases inventadas; não teste com conversas reais. O painel do teclado m
 
 | Teste | Acesso Total | O que fazer | Passa se |
 |---|---|---|---|
-| T1 | Desligado | Escrever "Estou chegando, espere um pouco." e tocar em Traduzir. Repetir em modo avião | A tradução aparece nos dois casos |
-| T2 | Desligado | Traduzir 20 vezes seguidas e anotar a memória | O teclado não fecha; anotar o maior valor em uso e o menor livre |
+| T1 | Desligado e depois ligado | Escrever "Estou chegando, espere um pouco." e tocar em Traduzir. Repetir em modo avião | A tradução aparece com o acesso ligado, inclusive em modo avião |
+| T2 | Ligado | Traduzir 20 vezes seguidas e anotar a memória | O teclado não fecha; anotar o maior valor em uso e o menor livre |
 | T3 | Desligado | Colar um texto de 5 frases no WhatsApp, Telegram e Instagram | Anotar quantos caracteres aparecem em cada app |
 | T4 | Desligado | Comparar o código do teclado com o do app | Os códigos são iguais |
 | T5 | Desligado e depois ligado | Traduzir e tocar em Ouvir, com o modo silencioso desligado | Você ouve a frase |
@@ -37,7 +37,9 @@ Se o T4 mostrar "grupo indisponível", a causa pode ser a instalação gratuita,
 | Dado | Resultado |
 |---|---|
 | Modelo do iPhone e versão do iOS | |
-| T1 com internet / modo avião, e tempo em ms | |
+| T1 com Acesso Total desligado | Falhou: `unsupportedSourceLanguage` |
+| T1 com Acesso Total ligado | OK em 673 ms |
+| T1 em modo avião | |
 | T2 maior uso / menor memória livre | |
 | T3 WhatsApp / Telegram / Instagram | |
 | T4 | |
