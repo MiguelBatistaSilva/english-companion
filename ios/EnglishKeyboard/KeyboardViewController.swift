@@ -1,6 +1,5 @@
 import AVFoundation
 import CompanionCore
-import Translation
 import UIKit
 
 /// Teclado descartável da prova técnica (T1 a T5). Não é o teclado do produto.
@@ -15,6 +14,7 @@ final class KeyboardViewController: UIInputViewController {
     private var translationTask: Task<Void, Never>?
     private var translatedText: String?
     private var translationStatus = "não testado"
+    private var languageStatus = "verificando"
     private var speechStatus = "não testado"
     private var isUppercase = false
     private var letterButtons: [UIButton] = []
@@ -29,6 +29,11 @@ final class KeyboardViewController: UIInputViewController {
         super.viewWillAppear(animated)
         nextKeyboardButton.isHidden = !needsInputModeSwitchKey
         updateDiagnostics()
+        Task { [weak self] in
+            let status = await Languages.statusText()
+            self?.languageStatus = status
+            self?.updateDiagnostics()
+        }
     }
 
     override func viewWillDisappear(_ animated: Bool) {
@@ -67,11 +72,7 @@ final class KeyboardViewController: UIInputViewController {
         translationTask = Task { [weak self] in
             let outcome: Result<String, any Error>
             do {
-                let session = TranslationSession(
-                    installedSource: Languages.source,
-                    target: Languages.target
-                )
-                outcome = .success(try await session.translate(sentence).targetText)
+                outcome = .success(try await TranslationProbe.translate(sentence))
             } catch {
                 outcome = .failure(error)
             }
@@ -89,20 +90,9 @@ final class KeyboardViewController: UIInputViewController {
             translationStatus = "OK em \(time)"
         case .failure(let error):
             translationLabel.text = "A tradução falhou"
-            translationStatus = "FALHOU: \(Self.describe(error))"
+            translationStatus = "FALHOU: \(TranslationProbe.describe(error))"
         }
         updateDiagnostics()
-    }
-
-    private static func describe(_ error: any Error) -> String {
-        switch error {
-        case TranslationError.notInstalled: return "idiomas não instalados"
-        case TranslationError.unsupportedLanguagePairing: return "par não suportado"
-        case TranslationError.internalError: return "erro interno do Translation"
-        default:
-            let error = error as NSError
-            return "\(error.domain) \(error.code)"
-        }
     }
 
     // MARK: - Voz
@@ -131,8 +121,10 @@ final class KeyboardViewController: UIInputViewController {
     private func updateDiagnostics() {
         let before = textDocumentProxy.documentContextBeforeInput?.count ?? 0
         let after = textDocumentProxy.documentContextAfterInput?.count ?? 0
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
         diagnosticsLabel.text = """
-        Acesso Total: \(hasFullAccess ? "LIGADO" : "DESLIGADO")
+        v\(version), iOS \(UIDevice.current.systemVersion), Acesso Total \(hasFullAccess ? "LIGADO" : "DESLIGADO")
+        Idiomas: \(languageStatus)
         T1 tradução: \(translationStatus)
         T2 memória: \(MemoryMeter.summary())
         T3 contexto: \(before) antes, \(after) depois

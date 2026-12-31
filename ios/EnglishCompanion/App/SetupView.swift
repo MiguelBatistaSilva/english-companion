@@ -5,6 +5,8 @@ import Translation
 struct SetupView: View {
     @State private var downloadRequest: TranslationSession.Configuration?
     @State private var languageStatus = "Verificando…"
+    @State private var downloadStatus = ""
+    @State private var probeStatus = "Ainda não testado"
     @State private var sharedStatus = "Ainda não gravado"
     @State private var sample = ""
 
@@ -13,13 +15,19 @@ struct SetupView: View {
             Form {
                 Section("1. Baixar os idiomas") {
                     Text(languageStatus)
+                    if !downloadStatus.isEmpty { Text(downloadStatus).foregroundStyle(.secondary) }
                     Button("Baixar português e inglês") {
+                        downloadStatus = "Pedindo ao iOS…"
                         if downloadRequest == nil {
                             downloadRequest = .init(source: Languages.source, target: Languages.target)
                         } else {
                             downloadRequest?.invalidate()
                         }
                     }
+                }
+                Section("Testar a tradução dentro do app") {
+                    Text(probeStatus)
+                    Button("Traduzir uma frase de exemplo") { Task { await probe() } }
                 }
                 Section("2. Gravar a configuração de teste") {
                     Text(sharedStatus)
@@ -38,9 +46,9 @@ struct SetupView: View {
         .translationTask(downloadRequest) { session in
             do {
                 try await session.prepareTranslation()
+                downloadStatus = "O iOS concluiu o pedido"
             } catch {
-                languageStatus = "O download falhou ou foi cancelado"
-                return
+                downloadStatus = "FALHOU: \(TranslationProbe.describe(error))"
             }
             await refreshLanguageStatus()
         }
@@ -48,11 +56,15 @@ struct SetupView: View {
     }
 
     private func refreshLanguageStatus() async {
-        switch await LanguageAvailability().status(from: Languages.source, to: Languages.target) {
-        case .installed: languageStatus = "Idiomas instalados"
-        case .supported: languageStatus = "Disponíveis, mas ainda não baixados"
-        case .unsupported: languageStatus = "Par de idiomas não suportado neste aparelho"
-        @unknown default: languageStatus = "Situação desconhecida"
+        languageStatus = "Idiomas: \(await Languages.statusText())"
+    }
+
+    private func probe() async {
+        probeStatus = "Traduzindo…"
+        do {
+            probeStatus = "OK: \(try await TranslationProbe.translate("Estou chegando, espere um pouco."))"
+        } catch {
+            probeStatus = "FALHOU: \(TranslationProbe.describe(error))"
         }
     }
 

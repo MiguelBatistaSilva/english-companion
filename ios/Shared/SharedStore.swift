@@ -4,20 +4,21 @@ import Foundation
 enum SharedStore {
     private static let fileName = "spike-config.txt"
 
-    /// Vem do Info.plist porque ferramentas de instalação podem trocar o identificador do grupo.
-    private static var groupIdentifier: String {
-        // Chave gravada pelo AltStore ao reassinar; ausente nas demais instalações.
-        if let groups = Bundle.main.object(forInfoDictionaryKey: "ALTAppGroups") as? [String],
-           let first = groups.first {
-            return first
-        }
-        return Bundle.main.object(forInfoDictionaryKey: "ECAppGroup") as? String ?? ""
+    /// Ferramentas de instalação podem trocar o identificador do grupo ao reassinar.
+    /// O perfil de assinatura embutido diz qual grupo foi realmente concedido.
+    private static var candidateGroups: [String] {
+        let declared = Bundle.main.object(forInfoDictionaryKey: "ECAppGroup") as? String
+        let altStore = Bundle.main.object(forInfoDictionaryKey: "ALTAppGroups") as? [String]
+        return SigningProfile.appGroups().sorted() + (altStore ?? []) + [declared].compactMap(\.self)
     }
 
     private static var fileURL: URL? {
-        FileManager.default
-            .containerURL(forSecurityApplicationGroupIdentifier: groupIdentifier)?
-            .appendingPathComponent(fileName)
+        for group in candidateGroups {
+            if let url = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) {
+                return url.appendingPathComponent(fileName)
+            }
+        }
+        return nil
     }
 
     static func write(_ value: String) throws {
@@ -26,17 +27,11 @@ enum SharedStore {
     }
 
     static func readStatus() -> String {
-        guard let fileURL else { return "FALHOU: grupo indisponível nesta instalação" }
+        guard let fileURL else { return "FALHOU: sem grupo (\(SigningProfile.appGroups().count) na assinatura)" }
         do {
             return "OK, código \(try String(contentsOf: fileURL, encoding: .utf8))"
         } catch {
             return "FALHOU: arquivo ilegível ou ainda não gravado pelo app"
         }
     }
-}
-
-enum Languages {
-    // Identificadores completos: "pt" e "en" podem não casar com o pacote instalado.
-    static let source = Locale.Language(identifier: "pt-BR")
-    static let target = Locale.Language(identifier: "en-US")
 }
