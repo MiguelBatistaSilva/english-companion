@@ -12,13 +12,8 @@ final class KeyboardViewController: UIInputViewController {
         static let translationTimeout: TimeInterval = 6
         /// Os avisos do iOS sobre uma troca de texto chegam aos poucos; nesse intervalo são ignorados.
         static let replacementSettling: TimeInterval = 0.8
+        static let doubleTapProtection: TimeInterval = 0.5
         static let editSettling: TimeInterval = 0.15
-    }
-
-    private struct Undo {
-        let original: String
-        let insertedCount: Int
-        let draft: Draft
     }
 
     private struct Correction {
@@ -40,7 +35,6 @@ final class KeyboardViewController: UIInputViewController {
     private var runningSince: Date?
     private var shouldRunAgain = false
     private var lastResult: (source: String, translation: String)?
-    private var undo: Undo? { didSet { suggestionBar.canUndo = undo != nil } }
     private var replacedAt = Date.distantPast
     private var editedAt = Date.distantPast
     private var suggestionTask: Task<Void, Never>?
@@ -91,7 +85,6 @@ final class KeyboardViewController: UIInputViewController {
         )
         bar.onTap = { [weak self] in self?.tapTranslation() }
         suggestionBar.isAutomatic = isAutomatic
-        suggestionBar.onUndo = { [weak self] in self?.undoReplacement() }
         suggestionBar.onToggleAutomatic = { [weak self] in self?.toggleAutomatic() }
         suggestionBar.onSelect = { [weak self] word in self?.useSuggestion(word) }
         suggestionBar.onShowDiagnostics = { [weak self] in self?.showDiagnostics() }
@@ -125,7 +118,6 @@ final class KeyboardViewController: UIInputViewController {
         // Logo após uma tecla o iOS ainda pode informar o campo como vazio.
         if !textDocumentProxy.hasText, Date().timeIntervalSince(editedAt) > Metrics.editSettling {
             draft.reset()
-            undo = nil
             updateAutomaticShift()
         }
         scheduleTranslation()
@@ -141,7 +133,6 @@ final class KeyboardViewController: UIInputViewController {
         lastCorrection = nil
         gate.invalidate()
         draft.reset()
-        undo = nil
         lastResult = nil
         runningSince = nil
         shouldRunAgain = false
@@ -175,7 +166,6 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func prepareForEdit() {
-        undo = nil
         lastCorrection = nil
         replacedAt = .distantPast
         // Campo vazio é mensagem nova. Logo após uma tecla o iOS ainda pode informar vazio.
@@ -214,6 +204,8 @@ final class KeyboardViewController: UIInputViewController {
 
     private var allowsSpelling: Bool {
         textDocumentProxy.autocorrectionType != UITextAutocorrectionType.no
+            // O corretor é de português e estragaria o inglês inserido.
+            && !draft.isInsideTranslation
             && FieldPolicy.allowsTranslation(textDocumentProxy)
     }
 
@@ -266,7 +258,6 @@ final class KeyboardViewController: UIInputViewController {
 
     private func scheduleTranslation() {
         pauseTask?.cancel()
-        guard undo == nil else { return }
         gate.invalidate()
         if case .result(let text) = bar.state { bar.state = .working(previous: text) }
         pauseTask = Task { [weak self] in
@@ -277,7 +268,7 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func refreshTranslation(isRequested: Bool) {
-        guard undo == nil, !isMovingCursor else { return }
+        guard !isMovingCursor else { return }
         gate.invalidate()
         guard FieldPolicy.allowsTranslation(textDocumentProxy) else {
             draft.reset()
@@ -294,6 +285,10 @@ final class KeyboardViewController: UIInputViewController {
             return
         }
         guard let pending = draft.pending else {
+            if let reversal = draft.reversal {
+                bar.state = .applied(reversal.translation)
+                return
+            }
             bar.state = .hint(
                 draft.isTooLong ? "Texto longo demais para traduzir" : "Digite em português"
             )
@@ -392,15 +387,18 @@ final class KeyboardViewController: UIInputViewController {
     // MARK: - Botões da barra
 
     private func tapTranslation() {
+        // Um toque duplo sem querer não pode trocar e desfazer em seguida.
+        guard !isMovingCursor,
+              Date().timeIntervalSince(replacedAt) > Metrics.doubleTapProtection else { return }
         switch bar.state {
         case .hint: refreshTranslation(isRequested: true)
         case .result: useTranslation()
-        case .working, .applied: break
+        case .applied: undoReplacement()
+        case .working: break
         }
     }
 
     private func useTranslation() {
-        guard !isMovingCursor else { return }
         // Confere o campo antes de apagar: só troca o texto que gerou esta tradução.
         guard reconcileDraft() == .complete || !shouldReadMessage(),
               let pending = draft.pending, let lastResult, lastResult.source == pending.source
@@ -408,10 +406,36 @@ final class KeyboardViewController: UIInputViewController {
             refreshTranslation(isRequested: true)
             return
         }
+        withCursorAtEnd { controller in
+            let inserted = controller.draft.replace(pending, with: lastResult.translation)
+            controller.replaceText(deleting: pending.deleteCount, inserting: inserted)
+            controller.bar.state = .applied(lastResult.translation)
+        }
+    }
+
+    private func undoReplacement() {
+        // Sem correspondência com o campo, a mensagem já foi enviada ou alterada.
+        guard reconcileDraft() == .complete, let reversal = draft.reversal else {
+            refreshTranslation(isRequested: false)
+            return
+        }
+        withCursorAtEnd { controller in
+            controller.draft.revert(reversal)
+            controller.replaceText(deleting: reversal.deleteCount, inserting: reversal.insertion)
+            controller.show(reversal.translation)
+        }
+    }
+
+    /// Leva o cursor ao fim da mensagem, se preciso, e só então altera o texto.
+    private func withCursorAtEnd(_ change: @escaping (KeyboardViewController) -> Void) {
         pauseTask?.cancel()
+        suggestionTask?.cancel()
+        suggestionBar.suggestions = []
+        lastCorrection = nil
         gate.invalidate()
         guard !draft.after.isEmpty else {
-            replace(pending, with: lastResult.translation)
+            change(self)
+            updateAutomaticShift()
             return
         }
         isMovingCursor = true
@@ -425,39 +449,13 @@ final class KeyboardViewController: UIInputViewController {
             moved.moveToEnd()
             if window.contextAfter.isEmpty, moved.before.hasSuffix(window.contextBefore) {
                 self.draft = moved
-                self.replace(pending, with: lastResult.translation)
+                change(self)
+                self.updateAutomaticShift()
             } else {
                 self.bar.state = .hint("Leve o cursor até o fim da mensagem e tente de novo")
             }
             self.finishMovingCursor()
         }
-    }
-
-    /// Exige o cursor no fim da mensagem.
-    private func replace(_ pending: Draft.Pending, with translation: String) {
-        let previous = draft
-        let original = String(draft.text.suffix(pending.deleteCount))
-        let inserted = draft.replace(pending, with: translation)
-        replaceText(deleting: pending.deleteCount, inserting: inserted)
-        undo = Undo(original: original, insertedCount: inserted.count, draft: previous)
-        suggestionBar.suggestions = []
-        bar.state = .applied(translation)
-        updateAutomaticShift()
-    }
-
-    private func undoReplacement() {
-        guard let undo else { return }
-        // A mensagem já foi enviada: não há o que desfazer.
-        guard textDocumentProxy.hasText else {
-            self.undo = nil
-            refreshTranslation(isRequested: false)
-            return
-        }
-        replaceText(deleting: undo.insertedCount, inserting: undo.original)
-        draft = undo.draft
-        self.undo = nil
-        if let lastResult { show(lastResult.translation) }
-        updateAutomaticShift()
     }
 
     private func replaceText(deleting count: Int, inserting text: String) {

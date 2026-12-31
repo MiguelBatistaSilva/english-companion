@@ -42,7 +42,7 @@ struct SetupView: View {
                 } header: {
                     Text("3. Experimentar")
                 } footer: {
-                    Text("Toque na tradução para trocar o português pelo inglês. Auto: liga ou desliga a tradução enquanto você digita. Segure uma letra para ver os acentos.")
+                    Text("Toque na tradução para trocar o português pelo inglês e toque de novo para desfazer. Auto: liga ou desliga a tradução enquanto você digita. Segure uma letra para ver os acentos.")
                 }
             }
             .navigationTitle("English Companion")

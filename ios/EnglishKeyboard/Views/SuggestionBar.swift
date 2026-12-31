@@ -1,20 +1,12 @@
 import UIKit
 
-/// Botão Auto e até três sugestões de palavras. Depois de uma troca, as sugestões dão lugar a Desfazer.
+/// Botão Auto e até três sugestões de palavras.
 final class SuggestionBar: UIView {
     var onSelect: ((String) -> Void)?
-    var onUndo: (() -> Void)?
     var onToggleAutomatic: (() -> Void)?
     var onShowDiagnostics: (() -> Void)?
 
     var isAutomatic = true { didSet { refreshAutomatic() } }
-    var canUndo = false {
-        didSet {
-            undoButton.isHidden = !canUndo
-            stack.isHidden = canUndo
-        }
-    }
-
     var suggestions: [String] = [] {
         didSet {
             guard suggestions != oldValue else { return }
@@ -28,14 +20,13 @@ final class SuggestionBar: UIView {
     }
 
     private let buttons = (0..<3).map { _ in UIButton(type: .system) }
-    private lazy var stack = UIStackView(arrangedSubviews: buttons)
     private let automaticButton = UIButton(type: .system)
-    private let undoButton = UIButton(type: .system)
 
     override init(frame: CGRect) {
         super.init(frame: frame)
+        let stack = UIStackView(arrangedSubviews: buttons)
         stack.distribution = .fillEqually
-        for subview in [automaticButton, stack, undoButton] {
+        for subview in [automaticButton, stack] {
             subview.translatesAutoresizingMaskIntoConstraints = false
             addSubview(subview)
         }
@@ -45,20 +36,10 @@ final class SuggestionBar: UIView {
         automaticButton.addGestureRecognizer(
             UILongPressGestureRecognizer(target: self, action: #selector(showDiagnostics))
         )
-        var undoStyle = UIButton.Configuration.tinted()
-        undoStyle.title = "Desfazer"
-        undoStyle.image = UIImage(systemName: "arrow.uturn.backward")
-        undoStyle.imagePadding = 6
-        undoStyle.buttonSize = .small
-        undoButton.configuration = undoStyle
-        undoButton.isHidden = true
-        undoButton.addAction(UIAction { [weak self] _ in self?.onUndo?() }, for: .touchUpInside)
         NSLayoutConstraint.activate([
             automaticButton.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4),
             automaticButton.centerYAnchor.constraint(equalTo: centerYAnchor),
             automaticButton.widthAnchor.constraint(equalToConstant: 64),
-            undoButton.centerXAnchor.constraint(equalTo: stack.centerXAnchor),
-            undoButton.centerYAnchor.constraint(equalTo: centerYAnchor),
             stack.leadingAnchor.constraint(equalTo: automaticButton.trailingAnchor, constant: 4),
             stack.trailingAnchor.constraint(equalTo: trailingAnchor),
             stack.topAnchor.constraint(equalTo: topAnchor),

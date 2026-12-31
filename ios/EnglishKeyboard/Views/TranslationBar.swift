@@ -1,6 +1,7 @@
 import UIKit
 
-/// Faixa superior com a tradução. A própria frase é o botão: tocar nela troca o português pelo inglês.
+/// Faixa superior com a tradução. A própria frase é o botão: tocar nela troca o
+/// português pelo inglês, e tocar de novo desfaz.
 final class TranslationBar: UIView {
     enum State: Equatable {
         case hint(String)
@@ -44,7 +45,7 @@ final class TranslationBar: UIView {
     }
 
     private func refresh() {
-        var canUse = false
+        var tapHint: String?
         switch state {
         case .hint(let text):
             show(text, color: .secondaryLabel, size: 14)
@@ -52,14 +53,15 @@ final class TranslationBar: UIView {
             show(previous ?? "Traduzindo…", color: .tertiaryLabel)
         case .result(let text):
             show(text, color: .label)
-            canUse = true
+            tapHint = "Troca o português pelo inglês"
         case .applied(let text):
             show(text, color: .secondaryLabel)
+            tapHint = "Desfaz a troca"
         }
         // O fundo de tecla indica que a frase pode ser tocada.
-        textView.backgroundColor = canUse ? .regularKey : UIColor(white: 0.5, alpha: 0.01)
-        textView.accessibilityTraits = canUse ? .button : .staticText
-        textView.accessibilityHint = canUse ? "Troca o português pelo inglês" : nil
+        textView.backgroundColor = tapHint != nil ? .regularKey : UIColor(white: 0.5, alpha: 0.01)
+        textView.accessibilityTraits = tapHint != nil ? .button : .staticText
+        textView.accessibilityHint = tapHint
     }
 
     private func show(_ text: String, color: UIColor, size: CGFloat? = nil) {

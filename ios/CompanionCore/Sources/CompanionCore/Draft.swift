@@ -14,6 +14,20 @@ public struct Draft: Equatable, Sendable {
         public let trailingSpace: String
     }
 
+    /// Como desfazer a última troca, com o cursor no fim da mensagem.
+    public struct Reversal: Equatable, Sendable {
+        public let translation: String
+        public let deleteCount: Int
+        /// Português original, mais o que foi digitado depois da troca.
+        public let insertion: String
+    }
+
+    private struct Replacement: Equatable, Sendable {
+        var start: Int
+        let original: String
+        let translation: String
+    }
+
     public enum Match: Equatable, Sendable {
         /// O rascunho corresponde à mensagem inteira.
         case complete
@@ -25,6 +39,7 @@ public struct Draft: Equatable, Sendable {
     public private(set) var after = ""
     /// Início do texto que já foi trocado por inglês e não deve ser traduzido de novo.
     private var translatedCount = 0
+    private var lastReplacement: Replacement?
     private var isUncertain = false
 
     public var text: String { before + after }
@@ -61,9 +76,12 @@ public struct Draft: Equatable, Sendable {
     public mutating func adopt(before newBefore: String, after newAfter: String) {
         let newText = newBefore + newAfter
         if translatedCount > 0, newText.hasSuffix(text) {
-            translatedCount += newText.count - text.count
+            let added = newText.count - text.count
+            translatedCount += added
+            lastReplacement?.start += added
         } else {
             translatedCount = 0
+            lastReplacement = nil
         }
         before = newBefore
         after = newAfter
@@ -122,11 +140,41 @@ public struct Draft: Equatable, Sendable {
         text.count - translatedCount > Self.maximumLength
     }
 
+    /// O cursor está dentro ou logo depois do inglês inserido.
+    public var isInsideTranslation: Bool {
+        translatedCount > 0 && before.count <= translatedCount
+    }
+
+    /// Disponível enquanto a tradução estiver intacta e só houver espaços, quebras de linha ou
+    /// pontuação depois dela.
+    public var reversal: Reversal? {
+        guard let last = lastReplacement else { return nil }
+        let tail = text.dropFirst(last.start)
+        guard tail.hasPrefix(last.translation) else { return nil }
+        let rest = tail.dropFirst(last.translation.count)
+        guard !rest.contains(where: \.isLetter) else { return nil }
+        return Reversal(
+            translation: last.translation, deleteCount: tail.count, insertion: last.original + rest
+        )
+    }
+
+    /// Registra o desfazer, com o cursor no fim. O português volta a ser traduzível.
+    public mutating func revert(_ reversal: Reversal) {
+        moveToEnd()
+        before.removeLast(min(reversal.deleteCount, before.count))
+        translatedCount = before.count
+        before += reversal.insertion
+        lastReplacement = nil
+    }
+
     /// Registra a troca do trecho pendente, com o cursor no fim. Devolve o texto a inserir.
     public mutating func replace(_ pending: Pending, with translation: String) -> String {
         moveToEnd()
         let inserted = translation + pending.trailingSpace
         before.removeLast(min(pending.deleteCount, before.count))
+        lastReplacement = Replacement(
+            start: before.count, original: pending.source, translation: translation
+        )
         before += inserted
         translatedCount = before.count
         return inserted

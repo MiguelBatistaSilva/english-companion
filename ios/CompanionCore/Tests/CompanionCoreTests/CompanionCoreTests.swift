@@ -89,6 +89,38 @@ private func typed(_ text: String) -> Draft {
         #expect(draft.text == "Hi. Bye")
     }
 
+    /// Relatado no iPhone: uma quebra de linha depois da troca impedia de desfazer.
+    @Test func replacementCanBeUndoneAfterALineBreak() throws {
+        var draft = typed("Bom dia ")
+        _ = draft.replace(try #require(draft.pending), with: "Good morning")
+        draft.insert("\n")
+        #expect(draft.reconcile(contextBefore: nil, contextAfter: nil, hasText: true) == .complete)
+        let reversal = try #require(draft.reversal)
+        #expect(reversal.deleteCount == 14)
+        #expect(reversal.insertion == "Bom dia \n")
+        draft.revert(reversal)
+        #expect(draft.text == "Bom dia \n")
+        #expect(draft.pending?.source == "Bom dia")
+        #expect(draft.reversal == nil)
+    }
+
+    @Test func undoKeepsEarlierTranslationsAndStopsWhenTheTextChanges() throws {
+        var draft = typed("Oi")
+        _ = draft.replace(try #require(draft.pending), with: "Hi")
+        draft.insert("\n")
+        for character in "Tchau" { draft.insert(String(character)) }
+        #expect(draft.reversal == nil)
+        _ = draft.replace(try #require(draft.pending), with: "Bye")
+        #expect(draft.isInsideTranslation)
+        let reversal = try #require(draft.reversal)
+        var edited = draft
+        edited.deleteBackward()
+        #expect(edited.reversal == nil)
+        draft.revert(reversal)
+        #expect(draft.text == "Hi\nTchau")
+        #expect(draft.pending?.source == "Tchau")
+    }
+
     @Test func editingInsideTheTranslationKeepsItMarked() throws {
         var draft = typed("Oi")
         _ = draft.replace(try #require(draft.pending), with: "Hi")
