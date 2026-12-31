@@ -16,13 +16,7 @@ enum Languages {
     }
 }
 
-/// O mesmo teste roda no app e no teclado, para separar um problema da extensão de um do aparelho.
-enum TranslationProbe {
-    static func translate(_ text: String) async throws -> String {
-        let session = TranslationSession(installedSource: Languages.source, target: Languages.target)
-        return try await session.translate(text).targetText
-    }
-
+enum TranslationFailure {
     /// `NSError.code` é sempre 1 para `TranslationError`, então o caso precisa ser identificado aqui.
     static func describe(_ error: any Error) -> String {
         switch error {

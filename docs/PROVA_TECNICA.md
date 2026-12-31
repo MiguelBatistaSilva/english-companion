@@ -1,5 +1,7 @@
 # Prova técnica: instalar e testar no iPhone
 
+> Concluída com a versão 0.2.0. Os passos de instalação continuam valendo; o painel de testes foi retirado na 0.3.0.
+
 Requisitos: iPhone com iOS 26 ou superior, cabo e PC com Windows.
 
 ## Instalar (gratuito)
@@ -39,8 +41,8 @@ Se o T4 mostrar "grupo indisponível", a causa pode ser a instalação gratuita,
 | Modelo do iPhone e versão do iOS | |
 | T1 com Acesso Total desligado | Falhou: `unsupportedSourceLanguage` |
 | T1 com Acesso Total ligado | OK em 673 ms |
-| T1 em modo avião | |
-| T2 maior uso / menor memória livre | |
-| T3 WhatsApp / Telegram / Instagram | |
-| T4 | |
-| T5 desligado / ligado | |
+| T1 em modo avião | OK |
+| T2 memória em uso | 17 a 18 MB, sem fechar |
+| T3 WhatsApp | Só a última frase é informada ao teclado. Telegram e Instagram: a testar |
+| T4 | Falhou: a instalação gratuita não oferece App Group |
+| T5 com Acesso Total ligado | OK |

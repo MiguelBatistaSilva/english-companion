@@ -34,9 +34,9 @@ jobs:
       - name: Montar o IPA
         run: |
           app=build/Build/Products/Release-iphoneos/EnglishCompanion.app
-          # Assinatura ad hoc: só registra as permissões para a ferramenta de instalação reassinar.
-          codesign --force --sign - --entitlements Generated/Keyboard.entitlements "$app/PlugIns/EnglishKeyboard.appex"
-          codesign --force --sign - --entitlements Generated/App.entitlements "$app"
+          # Assinatura ad hoc: a ferramenta de instalação assina de novo com o Apple ID.
+          codesign --force --sign - "$app/PlugIns/EnglishKeyboard.appex"
+          codesign --force --sign - "$app"
           mkdir -p build/Payload
           cp -R "$app" build/Payload/
           (cd build && zip -qry EnglishCompanion.ipa Payload)

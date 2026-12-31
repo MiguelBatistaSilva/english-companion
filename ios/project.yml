@@ -8,10 +8,9 @@ packages:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.2.0"
+    MARKETING_VERSION: "0.3.0"
     CURRENT_PROJECT_VERSION: "1"
     TARGETED_DEVICE_FAMILY: "1"
-    # Ao trocar, atualize também os identificadores "group." abaixo.
     EC_BUNDLE_ID: com.englishcompanion.spike
 targets:
   EnglishCompanion:
@@ -29,11 +28,6 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
-        ECAppGroup: group.com.englishcompanion.spike
-    entitlements:
-      path: Generated/App.entitlements
-      properties:
-        com.apple.security.application-groups: [group.com.englishcompanion.spike]
     dependencies:
       - target: EnglishKeyboard
   EnglishKeyboard:
@@ -50,7 +44,6 @@ targets:
         CFBundleDisplayName: English Companion
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        ECAppGroup: group.com.englishcompanion.spike
         NSExtension:
           NSExtensionPointIdentifier: com.apple.keyboard-service
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).KeyboardViewController
@@ -59,10 +52,6 @@ targets:
             PrefersRightToLeft: false
             PrimaryLanguage: pt-BR
             RequestsOpenAccess: true
-    entitlements:
-      path: Generated/Keyboard.entitlements
-      properties:
-        com.apple.security.application-groups: [group.com.englishcompanion.spike]
     dependencies:
       - package: CompanionCore
 schemes:

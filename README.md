@@ -2,7 +2,7 @@
 
 Teclado para iPhone que mostra, enquanto você digita em português, a tradução em inglês.
 
-**Situação:** prova técnica (Fase 1). O teclado atual é descartável e serve só para responder aos testes T1 a T5.
+**Situação:** protótipo (versão 0.3.0). A tradução acontece no próprio iPhone, sem servidor, e exige iOS 26 e o Acesso Total ligado.
 
 - [Planejamento](docs/PLANEJAMENTO.md)
 - [Como instalar e testar no iPhone](docs/PROVA_TECNICA.md)
